@@ -8,7 +8,7 @@ import asyncio
 import contextlib
 import json
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 
 import psycopg
 from sqlalchemy import text
@@ -31,7 +31,8 @@ async def announce(db: AsyncSession, articles: int) -> None:
 
 
 class Broadcaster:
-    def __init__(self, database_url: str):
+    def __init__(self, database_url: str, on_change: Callable[[], None] = lambda: None):
+        self._on_change = on_change
         url = make_url(database_url).set(drivername="postgresql")
         self._dsn = url.render_as_string(hide_password=False)
         self._visitors: set[asyncio.Queue[str]] = set()
@@ -45,6 +46,10 @@ class Broadcaster:
         self._task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await self._task
+
+    @property
+    def visitors(self) -> int:
+        return len(self._visitors)
 
     @property
     def full(self) -> bool:
@@ -72,7 +77,9 @@ class Broadcaster:
                 ) as connection:
                     await connection.execute(f"LISTEN {CHANNEL}")
                     self.listening.set()
+                    self._on_change()  # something may have been missed until now
                     async for notice in connection.notifies():
+                        self._on_change()
                         for inbox in self._visitors:
                             # A visitor too slow to keep up misses a hint, nothing more.
                             with contextlib.suppress(asyncio.QueueFull):

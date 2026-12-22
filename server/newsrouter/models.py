@@ -7,8 +7,11 @@ from sqlalchemy import (
     ForeignKey,
     Identity,
     Index,
+    LargeBinary,
     MetaData,
+    SmallInteger,
     Text,
+    UniqueConstraint,
     func,
     text,
 )
@@ -44,6 +47,8 @@ class Source(Base):
     country: Mapped[str | None]
     language: Mapped[str] = mapped_column(server_default="en")
     enabled: Mapped[bool] = mapped_column(server_default=text("true"))
+    # From the catalog. Feeds people add are private: see newsrouter.accounts.feeds.
+    shared: Mapped[bool] = mapped_column(server_default=text("false"))
 
     # Validators from the last response, sent back so an unchanged feed costs a 304.
     etag: Mapped[str | None]
@@ -87,8 +92,11 @@ class Article(Base):
     id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
     source_id: Mapped[int] = mapped_column(ForeignKey("sources.id", ondelete="CASCADE"))
     url: Mapped[str]
-    # `url` without tracking parameters; what makes an article unique.
-    canonical_url: Mapped[str] = mapped_column(unique=True)
+    # `url` without tracking parameters; what makes an article unique within its scope.
+    canonical_url: Mapped[str]
+    # 0 for catalog outlets, else the private source's id. Without it a private feed could claim
+    # a real article's address first and keep the outlet's own version out.
+    scope: Mapped[int] = mapped_column(BigInteger, server_default=text("0"))
     title: Mapped[str]
     summary: Mapped[str | None]
     author: Mapped[str | None]
@@ -101,8 +109,9 @@ class Article(Base):
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
     __table_args__ = (
+        UniqueConstraint("canonical_url", "scope"),
         Index(None, "published_at", "id"),
-        Index(None, "source_id"),
+        Index(None, "source_id", "published_at"),
         Index(None, "story_id"),
         Index(
             "ix_articles_search",
@@ -170,3 +179,77 @@ class Host(Base):
 
     host: Mapped[str] = mapped_column(primary_key=True)
     next_at: Mapped[datetime]
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    name: Mapped[str] = mapped_column(unique=True)  # lower case
+    password_hash: Mapped[str]
+    digest_hour: Mapped[int | None] = mapped_column(SmallInteger)  # none: no digest
+    timezone: Mapped[str] = mapped_column(server_default="UTC")
+    ntfy_topic: Mapped[str | None]
+    next_digest_at: Mapped[datetime | None]
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+    __table_args__ = (Index(None, "next_digest_at"),)
+
+
+class LoginSession(Base):
+    __tablename__ = "sessions"
+
+    token_hash: Mapped[bytes] = mapped_column(LargeBinary, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    expires_at: Mapped[datetime]
+
+    __table_args__ = (Index(None, "user_id"),)
+
+
+class Topic(Base):
+    """A saved headline search."""
+
+    __tablename__ = "topics"
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    name: Mapped[str]
+    query: Mapped[str]
+
+    __table_args__ = (Index(None, "user_id"),)
+
+
+class Follow(Base):
+    __tablename__ = "follows"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    source_id: Mapped[int] = mapped_column(
+        ForeignKey("sources.id", ondelete="CASCADE"), primary_key=True
+    )
+
+    __table_args__ = (Index(None, "source_id"),)
+
+
+class Digest(Base):
+    __tablename__ = "digests"
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    # As it was when written; see newsrouter.accounts.digest.compose.
+    content: Mapped[dict[str, Any]]
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    sent_at: Mapped[datetime | None]
+
+    __table_args__ = (Index(None, "user_id", "id"),)
+
+
+class Limit(Base):
+    """Counts attempts; see newsrouter.accounts.auth.count_attempt."""
+
+    __tablename__ = "limits"
+
+    key: Mapped[str] = mapped_column(primary_key=True)
+    count: Mapped[int]
+    resets_at: Mapped[datetime]

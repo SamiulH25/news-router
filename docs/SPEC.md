@@ -3,9 +3,9 @@
 News Router groups coverage of the same event from many outlets into one live **story**: who
 covered it, how their headlines differ, what changed over time, and what only one outlet reports.
 
-v2 is a rewrite on the `v2` branch. The new code is in `server/`. `backend/`, `frontend/`,
-`scripts/` and the root `docker-compose.yml` are still v1; they stay until their replacement
-exists, then go. The new interface is in `web/`; its design rules are in `DESIGN.md`.
+The code is in `server/` (Python) and `web/` (SvelteKit); `DESIGN.md` has the interface's rules.
+This is version 2, a rewrite. Version 1 was removed from this branch and is in the history of
+`master`.
 
 ## Plan
 
@@ -14,10 +14,11 @@ exists, then go. The new interface is in `web/`; its design rules are in `DESIGN
 | 1 | Database, job queue, feed ingestion, read-only API | **Done** |
 | 2 | Grouping articles into stories, scored on a labelled set | **Done** |
 | 3 | Front page, story page and outlet comparison (new SvelteKit app) | **Done** |
-| 4 | Accounts, topics, digests, OPML, adding feeds | Next |
-| 5 | Public demo without login, load test, metrics, README with measured results | |
+| 4 | Accounts, topics, digests, OPML, adding feeds | **Done** |
+| 5 | Public deployment files, load test, metrics, README with measured results | **Done** |
 
-AI-written summaries are out of scope until these are finished.
+Not done: a hosted public demo (needs a server and a domain), and a check of the grouping labels by
+a person. AI-written summaries are out of scope.
 
 ## How ingestion works
 
@@ -59,6 +60,37 @@ browser <-> web (SvelteKit, renders pages) <-> api (FastAPI) <-> Postgres <- wor
 - **Live updates** (`live.py`). A worker announces with `NOTIFY` in the transaction that changes
   the stories. Each API process has one `LISTEN` connection and passes announcements to its
   visitors as server-sent events. The page then offers a button; nothing moves while being read.
+
+## How accounts work
+
+- **Sessions** (`accounts/auth.py`). Passwords are hashed with Argon2. The browser holds a random
+  token in an HttpOnly cookie; the database keeps only its hash. Changing a password ends the other
+  sessions. Login attempts are limited per visitor address and name.
+- **The API trusts the web server** to say who is visiting (`X-Client-Address`), so it must not be
+  reachable from outside. Behind Caddy, `ADDRESS_HEADER` tells the web server where to look.
+- **Topics** are saved headline searches. **Follows** link people to catalog outlets or to feeds
+  they added (`accounts/feeds.py`).
+- **Added feeds are private** (`sources.shared` is false). Only followers see their articles, which
+  are never grouped into the public stories. They are polled while someone follows them and deleted
+  with their articles when nobody does. `articles.scope` keeps their articles apart, or a private
+  feed could claim a real article's address and keep the outlet's own version out.
+- **Fetch guard** (`ingest/guard.py`). It resolves the name, refuses anything but public addresses
+  on ports 80 and 443, and connects to the address it checked. Being at the connection, it covers
+  redirects and DNS that changes its answer.
+- **Digests** (`accounts/digest.py`) are written at the chosen local hour, commit with their job so
+  a retry cannot write two, and are then sent to ntfy if asked. A crash right after sending can
+  repeat the phone message.
+- **Retention.** Stories go 30 days after their latest article, whole.
+
+## Performance and metrics
+
+- **Answer cache** (`cache.py`). Public story answers are kept in the API process until a `NOTIFY`
+  says the stories changed, or 10 seconds. A crowd asking for the same thing shares one query.
+- **Load test** (`bench/load.py`). Results are in the README. The cached figures ask for at most 500
+  different stories, which is what the cache holds, so they are its best case. After caching, the
+  limit for the site is rendering pages in one Node process.
+- **Metrics** for Prometheus are at `/metrics` on the API: request times by route, jobs, feeds,
+  articles waiting and live visitors.
 
 ## How grouping works
 
@@ -114,8 +146,6 @@ attacks in different towns. Big stories with several angles sometimes split.
   records this, and `/api/stats` counts such feeds as `sources_stale`. CNN and Prothom Alo were
   removed; Daily Star, ANSA and NHK moved to working URLs.
 - **Toronto Star answers 429** to our requests, so it currently yields nothing.
-- **Before users can add feeds (step 4),** fetching must refuse private addresses, including after
-  redirects and DNS changes. Today only catalog URLs are fetched, so there is no such guard.
 - **No vector database.** Comparing against the whole window in memory is exact and takes about 3
   seconds for a batch against 5,000 articles, far more than the catalog produces. pgvector would
   add an approximate index and an extension to install for no gain at this size.
@@ -133,3 +163,9 @@ attacks in different towns. Big stories with several angles sometimes split.
   (no referrer is sent). Only the story page shows one.
 - **SvelteKit 3** declares environment variables in `web/src/env.ts`, and `#lib/...` imports need
   the file extension.
+- **No email, on purpose.** Nothing to leak and no mail server to run; the cost is that only the
+  operator can reset a password (`newsrouter reset-password`).
+- **`httpx` has no setting for the network backend**, so the guard replaces the transport's private
+  `_pool`. `tests/test_guard.py` fails if an update breaks that.
+- **Sending a settings form resets it to the values the page was loaded with**, not the saved ones,
+  so the digest form turns that off.

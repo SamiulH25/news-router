@@ -32,7 +32,6 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run pytest -q
       - run: uv run python -m eval.run --min 0.85
-      - run: docker build .
 
   web:
     runs-on: ubuntu-latest
@@ -50,33 +49,25 @@ jobs:
       - run: npm run check
       - run: npm test
       - run: npm run build
-      - run: docker build .
 
-  backend:
+  stack:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: backend
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - run: pip install -r requirements.txt pytest pytest-asyncio httpx
-      - run: pytest -q
-
-  frontend:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: frontend
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-      - run: npm ci
-      - run: npm run check
-      - run: npm run build
+      - name: Start everything as in the README
+        run: docker compose up --build --detach --wait --wait-timeout 180 postgres api worker web
+      - name: The site answers, with the catalog loaded
+        run: |
+          curl -fsS localhost:3000 | grep -q 'News Router'
+          curl -fsS localhost:8000/api/sources | grep -q 'BBC News'
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:3000/settings)" = 303
+      - name: Signing up works through the site
+        run: |
+          curl -fsS -c jar -o /dev/null -H 'Origin: http://localhost:3000' \
+            -d 'name=ci-check&password=only-for-this-run' localhost:3000/signup
+          curl -fsS -b jar localhost:3000/settings | grep -q 'ci-check'
+      - run: docker compose -f compose.yml -f compose.public.yml config -q
+        env:
+          DOMAIN: news.example.com
+      - if: failure()
+        run: docker compose logs --tail 60

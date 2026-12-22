@@ -1,24 +1,12 @@
-# Python
 __pycache__/
-*.py[cod]
-*.egg-info/
 .venv/
-venv/
-.env
-*.db
-
-# Node
+.pytest_cache/
+.ruff_cache/
 node_modules/
 .svelte-kit/
 build/
-dist/
-
-# IDE
+shots/
+.env
+.DS_Store
 .idea/
 .vscode/
-*.swp
-
-# Data (runtime DB / local state)
-/data/
-backend/data/
-.dev-ports.json

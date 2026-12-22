@@ -45,6 +45,15 @@
 	<meta name="description" content="News stories side by side from the outlets that covered them." />
 </svelte:head>
 
+{#snippet saveTopic()}
+	{#if data.q && data.user}
+		<form class="save" method="POST" action="/settings?/addTopic">
+			<input type="hidden" name="query" value={data.q} />
+			<button class="button">Keep “{data.q}” as a topic</button>
+		</form>
+	{/if}
+{/snippet}
+
 <h1 class="visually-hidden">{data.q ? `Stories matching ${data.q}` : 'Most covered stories'}</h1>
 
 <div class="controls">
@@ -67,12 +76,13 @@
 
 <div class="news" role="status">
 	{#if waiting || refreshing}
-		<button class="button" onclick={refresh} disabled={refreshing}>
+		<button class="button main" onclick={refresh} disabled={refreshing}>
 			{refreshing ? 'Loading…' : 'New coverage. Show it'}
 		</button>
 	{/if}
 </div>
 
+{@render saveTopic()}
 {#if data.stories.length}
 	<div class="axis meta" aria-hidden="true">
 		<span>Outlets</span>
@@ -131,29 +141,19 @@
 		gap: 1rem 2rem;
 		padding-block: 0.5rem 1.5rem;
 	}
-	form {
+	[role='search'] {
 		flex: 0 1 28rem;
+	}
+	.save {
+		padding-bottom: 1.25rem;
 	}
 	form div {
 		display: flex;
 		gap: 0.5rem;
 	}
-	label {
-		display: block;
-		margin-bottom: 0.25rem;
-		font: 500 var(--small) / 1.4 var(--display);
-	}
 	input[type='search'] {
 		flex: 1;
 		min-width: 0;
-		height: 2.75rem;
-		padding-inline: 0.75rem;
-		border: 1px solid var(--control);
-		border-radius: var(--radius);
-		background: var(--surface);
-	}
-	input[type='search']:hover {
-		border-color: var(--fg);
 	}
 	nav {
 		display: flex;
@@ -188,9 +188,6 @@
 	}
 	.news .button {
 		flex: none;
-		background: var(--fg);
-		border-color: var(--fg);
-		color: var(--bg);
 	}
 
 	li,
@@ -292,7 +289,7 @@
 		.axis div > :nth-child(even) {
 			visibility: hidden;
 		}
-		form {
+		[role='search'] {
 			flex-basis: 100%;
 		}
 		nav {

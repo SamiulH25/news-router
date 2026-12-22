@@ -4,6 +4,7 @@ import httpx
 import pytest
 from sqlalchemy import text
 
+from newsrouter.api import app
 from newsrouter.cli import migrate
 from newsrouter.config import settings
 from newsrouter.db import make_engine, make_sessions
@@ -35,6 +36,7 @@ async def sessions(database_url, monkeypatch):
     async with engine.begin() as db:
         tables = ", ".join(Base.metadata.tables)
         await db.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
+    app.state.answers.clear()
     yield make_sessions(engine)
     await engine.dispose()
 
@@ -49,7 +51,7 @@ async def db(sessions):
 def add_source(sessions):
     async def add(url="https://news.test/feed", **values) -> int:
         async with sessions.begin() as db:
-            source = Source(url=url, title=url, **values)
+            source = Source(**{"url": url, "title": url, "shared": True} | values)
             db.add(source)
             await db.flush()
             return source.id

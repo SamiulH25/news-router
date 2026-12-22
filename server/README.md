@@ -4,7 +4,7 @@ Python 3.12, FastAPI, SQLAlchemy, Postgres. Design and plan: [`docs/SPEC.md`](..
 
 ## Run
 
-With Docker, from this folder: `docker compose up --build`. The API is on
+With Docker, from the folder above: `docker compose up --build`. The API is on
 http://localhost:8000 (interactive docs at `/docs`).
 
 Without, using [uv](https://docs.astral.sh/uv/) and any Postgres:
@@ -27,6 +27,9 @@ uv run ruff check . && uv run ruff format --check .
 uv run python -m eval.run   # accuracy of story grouping, about a minute
 ```
 
+For the load test, create an empty database, migrate it, start `newsrouter serve` and the site on it,
+then run `uv run python -m bench.load DATABASE_URL API_URL WEB_URL`.
+
 Tests start their own temporary Postgres. Set `TEST_DATABASE_URL` to use another one; **its tables
 are emptied**.
 
@@ -45,3 +48,8 @@ To change the schema, edit `models.py`, then run
 | `GET /api/stories/{id}` | One story with its articles, oldest first |
 | `GET /api/articles?source_id=&before=&limit=` | Newest first; pass `next_before` back as `before` |
 | `GET /api/articles/{id}` | One article with its headline revisions |
+| `GET /metrics` | Prometheus metrics |
+| `POST /api/signup`, `/api/login`, `/api/logout` | Sessions; send the token as `Authorization: Bearer` |
+| `/api/me/...` | Topics, feeds, OPML, digests and preferences of whoever is logged in; see `/docs` |
+
+Do not expose the API to the internet: it trusts the web server's word on who is visiting.

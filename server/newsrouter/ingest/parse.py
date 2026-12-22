@@ -48,6 +48,7 @@ class Entry:
 
 @dataclass(frozen=True, slots=True)
 class ParsedFeed:
+    title: str | None
     site_url: str | None
     total: int
     # Newest date in the feed, stored or not; tells an abandoned feed from a quiet one.
@@ -76,6 +77,7 @@ def parse_feed(
         if entry:
             entries.setdefault(entry.canonical_url, entry)
     return ParsedFeed(
+        title=clean_text(parsed.feed.get("title"))[:200] or None,
         site_url=parsed.feed.get("link"),
         total=len(parsed.entries),
         newest_at=max(dates, default=None),

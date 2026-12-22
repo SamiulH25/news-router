@@ -34,7 +34,7 @@ _LOCK = 7_301_001  # any constant; keeps two grouping transactions apart
 _waiting = (
     select(Article.id)
     .join(Source)
-    .where(Article.story_id.is_(None), Source.language == "en")
+    .where(Article.story_id.is_(None), Source.language == "en", Source.shared)
     .order_by(Article.published_at, Article.id)
 )
 

@@ -1,13 +1,15 @@
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query
-from pydantic import BaseModel
+from fastapi import APIRouter, HTTPException, Query, Request, Response
+from pydantic import BaseModel, TypeAdapter
 from sqlalchemy import Select, func, select, text
 from sqlalchemy.dialects.postgresql import aggregate_order_by
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
-from newsrouter.http import ArticleOut, Db, Out, RevisionOut
+from newsrouter.http import ArticleOut, Out, RevisionOut
 from newsrouter.models import Article, ArticleRevision, Source, Story
 from newsrouter.stories.compare import compare_headlines
 
@@ -51,6 +53,8 @@ class StoryDetail(StoryOut):
     articles: list[StoryArticle]
 
 
+_stories_json = TypeAdapter(list[StoryOut])
+
 _coverage = (
     select(
         func.jsonb_agg(
@@ -88,6 +92,7 @@ _stories = (
 
 def stories_matching(query: str) -> Select[tuple[int]]:
     """Ids of stories with a headline matching a web-style query: words, "phrases", or, -not."""
+    query = query.replace("\x00", " ")  # Postgres refuses it
     return select(Article.story_id).where(
         Article.story_id.is_not(None),
         func.to_tsvector(_ENGLISH, Article.title).op("@@")(
@@ -109,21 +114,45 @@ def ranked_stories(*, hours: int, min_sources: int, limit: int, q: str = "") -> 
     return query.order_by(score.desc(), Story.id).limit(limit)
 
 
-@router.get("")
+async def _cached(request: Request, make: Callable[[AsyncSession], Awaitable[bytes]]) -> Response:
+    async def with_own_session() -> bytes:
+        # Not the request's session: that closes if this visitor leaves while others wait.
+        async with request.app.state.sessions() as db:
+            return await make(db)
+
+    key = f"{request.url.path}?{sorted(request.query_params.multi_items())}"
+    body = await request.app.state.answers.get(key, with_own_session)
+    return Response(body, media_type="application/json")
+
+
+@router.get("", response_model=list[StoryOut])
 async def list_stories(
-    db: Db,
+    request: Request,
     q: Annotated[str, Query(max_length=200, description="Words any headline must match")] = "",
     hours: Annotated[int, Query(ge=1, le=720, description="Active within this time")] = 24,
-    min_sources: Annotated[int, Query(ge=1)] = 2,
+    min_sources: Annotated[int, Query(ge=1, le=1000)] = 2,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
-) -> list[StoryOut]:
-    rows = await db.execute(ranked_stories(hours=hours, min_sources=min_sources, limit=limit, q=q))
-    return [StoryOut.model_validate(row) for row in rows]
+) -> Response:
+    async def make(db: AsyncSession) -> bytes:
+        query = ranked_stories(hours=hours, min_sources=min_sources, limit=limit, q=q)
+        return _stories_json.dump_json(
+            [StoryOut.model_validate(row) for row in await db.execute(query)]
+        )
+
+    return await _cached(request, make)
 
 
-@router.get("/{story_id}")
-async def get_story(story_id: int, db: Db) -> StoryDetail:
+@router.get("/{story_id}", response_model=StoryDetail)
+async def get_story(story_id: int, request: Request) -> Response:
     """A story with its articles, oldest first."""
+
+    async def make(db: AsyncSession) -> bytes:
+        return (await story_detail(db, story_id)).model_dump_json().encode()
+
+    return await _cached(request, make)
+
+
+async def story_detail(db: AsyncSession, story_id: int) -> StoryDetail:
     story = (await db.execute(_stories.where(Story.id == story_id))).one_or_none()
     if story is None:
         raise HTTPException(404, "No such story")

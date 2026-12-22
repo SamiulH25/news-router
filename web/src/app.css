@@ -80,11 +80,56 @@ a:active {
 	border-radius: var(--radius);
 }
 button,
-input {
+input,
+select {
 	font: 500 1rem/1.2 var(--display);
 	color: inherit;
 }
+label {
+	display: block;
+	margin-bottom: 0.25rem;
+	font: 500 var(--small) / 1.4 var(--display);
+}
+input:not([type='hidden']),
+select {
+	width: 100%;
+	height: 2.75rem;
+	padding-inline: 0.75rem;
+	border: 1px solid var(--control);
+	border-radius: var(--radius);
+	background: var(--surface);
+}
+input[type='file'] {
+	padding: 0.55rem 0.75rem;
+}
+input::file-selector-button {
+	font: inherit;
+}
+:is(input, select):hover {
+	border-color: var(--fg);
+}
+.field .meta {
+	margin-top: 0.25rem;
+}
+.notice {
+	margin-bottom: 1rem;
+	padding: 0.625rem 0.75rem;
+	border: 1px solid var(--fg);
+	border-radius: var(--radius);
+	background: var(--surface);
+	font: 500 1rem/1.45 var(--display);
+}
+.ruled {
+	border-top: 2px solid var(--fg);
+}
+.ruled > li {
+	padding-block: 0.75rem;
+	border-bottom: 1px solid var(--border);
+}
 .button {
+	display: inline-flex;
+	align-items: center;
+	text-decoration: none;
 	min-height: 2.75rem;
 	padding: 0 1rem;
 	border: 1px solid var(--control);
@@ -96,11 +141,16 @@ input {
 .button:hover {
 	border-color: var(--fg);
 }
+.button.main {
+	background: var(--fg);
+	border-color: var(--fg);
+	color: var(--bg);
+}
 .button:active {
 	transform: translateY(1px);
 }
 .button:disabled {
-	color: var(--muted);
+	opacity: 0.6;
 	cursor: progress;
 }
 .meta {

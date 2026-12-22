@@ -5,14 +5,19 @@ description = "Groups news coverage of the same event from many outlets into one
 requires-python = ">=3.12,<3.14"
 dependencies = [
     "alembic>=1.14",
+    "argon2-cffi>=25.1.0",
+    "defusedxml>=0.7.1",
     "fastapi>=0.115",
     "fastembed>=0.6",
     "feedparser>=6.0.11",
+    "httpcore>=1.0.9",
     "httpx>=0.28",
     "numpy>=2",
+    "prometheus-client>=0.27.0",
     "psycopg[binary]>=3.2",
     "pydantic-settings>=2.6",
     "sqlalchemy[asyncio]>=2.0.36",
+    "tzdata>=2026.6",
     "uvicorn>=0.32",
 ]
 

@@ -13,10 +13,11 @@ const browser = await chromium.launch({
 });
 let problems = 0;
 
-async function shoot(name, path, { width = 1360, height = 900, dark = false, full = false } = {}) {
+async function shoot(name, path, { width = 1360, height = 900, dark = false, full = false, as } = {}) {
 	const page = await browser.newPage({
 		viewport: { width, height },
-		colorScheme: dark ? 'dark' : 'light'
+		colorScheme: dark ? 'dark' : 'light',
+		storageState: as
 	});
 	const complain = (text) => {
 		problems++;
@@ -35,10 +36,29 @@ async function shoot(name, path, { width = 1360, height = 900, dark = false, ful
 	await page.close();
 }
 
-const page = await browser.newPage();
+const context = await browser.newContext();
+const page = await context.newPage();
 await page.goto(site);
 const story = await page.locator('h2 a').first().getAttribute('href');
-await page.close();
+
+// Someone with a topic and two feeds, whose account is deleted at the end.
+const password = crypto.randomUUID();
+await page.goto(`${site}/signup`);
+await page.fill('#name', `shots-${Date.now().toString(36)}`);
+await page.fill('#password', password);
+await page.click('main form button');
+await page.waitForURL('**/you');
+await page.goto(`${site}/settings`);
+await page.fill('#topic-name', 'Chips');
+await page.fill('#topic-query', 'chip or nvidia or openai');
+await page.click('text=Add topic');
+await page.waitForSelector('text=Added Chips.');
+for (const outlet of ['BBC News', 'The Guardian']) {
+	await page.selectOption('#outlet', { label: outlet });
+	await page.click('text=Follow');
+	await page.waitForSelector(`li b:text-is("${outlet}")`);
+}
+const as = await context.storageState();
 
 const phone = { width: 390, height: 844 };
 await Promise.all([
@@ -48,8 +68,20 @@ await Promise.all([
 	shoot('story', story, { full: true }),
 	shoot('story-dark', story, { dark: true }),
 	shoot('story-phone', story, { ...phone, height: 1500 }),
+	shoot('login', '/login', { height: 700 }),
+	shoot('signup-phone', '/signup', phone),
+	shoot('you', '/you', { as, full: true }),
+	shoot('you-phone', '/you', { ...phone, as }),
+	shoot('settings', '/settings', { as, full: true }),
+	shoot('settings-dark', '/settings', { as, dark: true }),
+	shoot('settings-phone', '/settings', { ...phone, as, full: true }),
 	shoot('no-results', '/?q=zzzz', { height: 600 }),
 	shoot('missing', '/story/999999999', { height: 600 })
 ]);
+await page.goto(`${site}/settings`);
+await page.click('summary');
+await page.fill('#confirm', password);
+await page.click('text=Delete account');
+await page.waitForURL(`${site}/`);
 await browser.close();
 process.exitCode = problems ? 1 : 0;

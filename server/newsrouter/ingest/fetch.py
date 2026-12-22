@@ -8,6 +8,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from newsrouter.config import settings
+from newsrouter.ingest.guard import public_only_transport
 
 USER_AGENT = "NewsRouter/2.0 (RSS reader)"
 MAX_RETRY_AFTER_SECONDS = 6 * 3600
@@ -29,7 +30,11 @@ class Fetched:
     last_modified: str | None
 
 
-def make_client(transport: httpx.AsyncBaseTransport | None = None) -> httpx.AsyncClient:
+def make_client(
+    transport: httpx.AsyncBaseTransport | None = None, *, public_only: bool = True
+) -> httpx.AsyncClient:
+    if transport is None and public_only:
+        transport = public_only_transport()
     return httpx.AsyncClient(
         transport=transport,
         timeout=settings.fetch_timeout_seconds,

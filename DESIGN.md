@@ -51,6 +51,9 @@ Errors are explained in words, not colour. The one filled button (new coverage) 
   themselves; a button offers them.
 - Pictures: one on the story page, only if the outlet supplied one.
 
+- Account pages: description on the left, controls on the right, sections divided by a 2px rule. One
+  filled button per form. Results appear in an outlined notice beside the form they belong to.
+
 ## Accessibility
 
 - The track is hidden from screen readers; the line beside it gives first and latest in words.
@@ -59,4 +62,5 @@ Errors are explained in words, not colour. The one filled button (new coverage) 
 
 ## Changelog
 
+- 2026-12-21: account pages, your page and digests.
 - 2026-12-21: first version. Checked against rendered pages in light, dark and at phone width.

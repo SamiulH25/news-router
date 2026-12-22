@@ -1,0 +1,19 @@
+# Adds HTTPS for a public server. Needs a domain that points at it, and ports 80 and 443 open:
+#   DOMAIN=news.example.com SITE_URL=https://news.example.com POSTGRES_PASSWORD=... \
+#     docker compose -f compose.yml -f compose.public.yml up -d --build
+services:
+  web:
+    environment:
+      # Caddy sets this header itself and drops what a visitor sent.
+      ADDRESS_HEADER: X-Forwarded-For
+
+  caddy:
+    image: caddy:2-alpine
+    command: caddy reverse-proxy --from ${DOMAIN:?set DOMAIN} --to web:3000
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes: ["caddy:/data"]
+    restart: unless-stopped
+    depends_on: [web]
+
+volumes:
+  caddy:

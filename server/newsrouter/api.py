@@ -8,10 +8,15 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy import select, text, tuple_
 
+from newsrouter.accounts.routes import router as accounts_router
+from newsrouter.cache import AnswerCache
 from newsrouter.config import settings
 from newsrouter.db import make_engine, make_sessions
 from newsrouter.http import ArticleOut, Db, Out, RevisionOut
+from newsrouter.ingest.fetch import make_client
 from newsrouter.live import Broadcaster
+from newsrouter.metrics import Timing
+from newsrouter.metrics import router as metrics_router
 from newsrouter.models import Article, ArticleRevision, Source
 from newsrouter.stories.routes import router as stories_router
 
@@ -20,13 +25,20 @@ from newsrouter.stories.routes import router as stories_router
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     engine = make_engine()
     app.state.sessions = make_sessions(engine)
-    async with Broadcaster(settings.database_url) as app.state.live:
+    async with (
+        Broadcaster(settings.database_url, app.state.answers.clear) as app.state.live,
+        make_client() as app.state.client,
+    ):
         yield
     await engine.dispose()
 
 
 app = FastAPI(title="News Router", version="2", lifespan=lifespan)
+app.state.answers = AnswerCache()
 app.include_router(stories_router)
+app.include_router(accounts_router)
+app.include_router(metrics_router)
+app.add_middleware(Timing)
 
 
 class SourceOut(Out):
@@ -83,7 +95,8 @@ async def stats(db: Db) -> Stats:
                     (SELECT count(*) FROM articles
                      WHERE first_seen_at > now() - interval '1 hour') AS articles_last_hour,
                     (SELECT count(*) FROM articles a JOIN sources s ON s.id = a.source_id
-                     WHERE a.story_id IS NULL AND s.language = 'en') AS articles_ungrouped,
+                     WHERE a.story_id IS NULL AND s.language = 'en' AND s.shared
+                    ) AS articles_ungrouped,
                     (SELECT count(*) FROM stories) AS stories,
                     (SELECT count(*) FROM articles
                      WHERE updated_at > first_seen_at) AS revised_articles,
@@ -106,7 +119,9 @@ async def stats(db: Db) -> Stats:
 
 @app.get("/api/sources")
 async def list_sources(db: Db) -> list[SourceOut]:
-    return [SourceOut.model_validate(s) for s in await db.scalars(select(Source).order_by("title"))]
+    """The catalog. Feeds people added are left out here and in the articles below."""
+    sources = await db.scalars(select(Source).where(Source.shared).order_by("title"))
+    return [SourceOut.model_validate(s) for s in sources]
 
 
 @app.get("/api/live")
@@ -131,14 +146,18 @@ async def list_articles(
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> ArticlePage:
     order = tuple_(Article.published_at, Article.id)
-    query = select(Article).order_by(Article.published_at.desc(), Article.id.desc())
+    query = (
+        select(Article)
+        .where(Article.scope == 0)
+        .order_by(Article.published_at.desc(), Article.id.desc())
+    )
     if source_id is not None:
         query = query.where(Article.source_id == source_id)
     if language is not None:
         query = query.join(Source).where(Source.language == language)
     if before is not None:
         last = await db.get(Article, before)
-        if last is None:
+        if last is None or last.scope:
             raise HTTPException(400, "Unknown cursor")
         query = query.where(order < (last.published_at, last.id))
     rows = list(await db.scalars(query.limit(limit + 1)))
@@ -151,7 +170,7 @@ async def list_articles(
 @app.get("/api/articles/{article_id}")
 async def get_article(article_id: int, db: Db) -> ArticleDetail:
     article = await db.get(Article, article_id)
-    if article is None:
+    if article is None or article.scope:
         raise HTTPException(404, "No such article")
     revisions = await db.scalars(
         select(ArticleRevision)

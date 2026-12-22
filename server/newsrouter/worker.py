@@ -8,9 +8,17 @@ import time
 from collections.abc import Awaitable, Callable
 
 import httpx
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from newsrouter import queue
+from newsrouter.accounts.digest import (
+    SEND_DIGEST,
+    WRITE_DIGEST,
+    schedule_digests,
+    send_digest,
+    write_digest,
+)
 from newsrouter.config import settings
 from newsrouter.db import make_engine, make_sessions
 from newsrouter.ingest.fetch import make_client
@@ -24,7 +32,12 @@ Sessions = async_sessionmaker[AsyncSession]
 # A handler settles its own job, in the same transaction as the work it did.
 Handler = Callable[[Sessions, httpx.AsyncClient, queue.Claimed], Awaitable[None]]
 
-HANDLERS: dict[str, Handler] = {POLL_SOURCE: poll_source, GROUP_ARTICLES: group_articles}
+HANDLERS: dict[str, Handler] = {
+    POLL_SOURCE: poll_source,
+    GROUP_ARTICLES: group_articles,
+    WRITE_DIGEST: write_digest,
+    SEND_DIGEST: send_digest,
+}
 PRUNE_EVERY_SECONDS = 3600
 
 
@@ -106,11 +119,13 @@ class Worker:
                     expired = await queue.requeue_expired(db)
                     await schedule_due(db)
                     await schedule_grouping(db)
+                    await schedule_digests(db)
                 if expired:
                     logger.warning("Took back %s job(s) with an expired lease", expired)
                 if not last_prune or time.monotonic() - last_prune > PRUNE_EVERY_SECONDS:
                     async with self.sessions.begin() as db:
                         await queue.prune(db, settings.job_retention_days)
+                        await prune(db)
                     last_prune = time.monotonic()
             except Exception:
                 logger.exception("Maintenance failed")
@@ -119,6 +134,22 @@ class Worker:
     async def _pause(self, seconds: float) -> None:
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(self.stopping.wait(), seconds)
+
+
+async def prune(db: AsyncSession) -> None:
+    """Delete old stories whole, so a story still running keeps its beginning."""
+    cutoff = {"days": settings.retention_days}
+    for query in (
+        "DELETE FROM articles WHERE story_id IN "
+        "(SELECT id FROM stories WHERE last_at < now() - make_interval(days => :days))",
+        "DELETE FROM stories WHERE last_at < now() - make_interval(days => :days)",
+        "DELETE FROM articles WHERE story_id IS NULL "
+        "AND published_at < now() - make_interval(days => :days)",
+        "DELETE FROM digests WHERE created_at < now() - make_interval(days => :days)",
+    ):
+        await db.execute(text(query), cutoff)
+    await db.execute(text("DELETE FROM sessions WHERE expires_at < now()"))
+    await db.execute(text("DELETE FROM limits WHERE resets_at < now()"))
 
 
 async def main() -> None:

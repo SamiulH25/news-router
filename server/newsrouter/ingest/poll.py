@@ -36,6 +36,7 @@ async def schedule_due(db: AsyncSession) -> int:
         text("""
             WITH due AS (
                 SELECT id FROM sources WHERE enabled AND next_poll_at <= now()
+                AND (shared OR EXISTS (SELECT 1 FROM follows f WHERE f.source_id = sources.id))
                 ORDER BY next_poll_at LIMIT 500 FOR UPDATE SKIP LOCKED
             ), moved AS (
                 UPDATE sources SET next_poll_at = now() + make_interval(secs => poll_seconds)
@@ -91,7 +92,7 @@ async def poll_source(
     # Storing the articles and finishing the job commit together: if the lease was lost,
     # none of it is kept and the job's new holder does the work.
     async with sessions() as db:
-        stored = await store_entries(db, source.id, feed.entries) if feed else Stored(0, 0)
+        stored = await store_entries(db, source, feed.entries) if feed else Stored(0, 0)
         poll_seconds = next_interval(source.poll_seconds, found_new=stored.new > 0)
         await db.execute(
             update(Source)
@@ -126,7 +127,7 @@ async def poll_source(
     )
 
 
-async def store_entries(db: AsyncSession, source_id: int, entries: list[Entry]) -> Stored:
+async def store_entries(db: AsyncSession, source: Source, entries: list[Entry]) -> Stored:
     """Insert unseen articles; record a revision when the source rewrote one of its own."""
     if not entries:
         return Stored(0, 0)
@@ -138,7 +139,8 @@ async def store_entries(db: AsyncSession, source_id: int, entries: list[Entry]) 
         .values(
             [
                 {
-                    "source_id": source_id,
+                    "source_id": source.id,
+                    "scope": 0 if source.shared else source.id,
                     "url": e.url,
                     "canonical_url": e.canonical_url,
                     "title": e.title,
@@ -150,7 +152,7 @@ async def store_entries(db: AsyncSession, source_id: int, entries: list[Entry]) 
                 for e in entries
             ]
         )
-        .on_conflict_do_nothing(index_elements=[Article.canonical_url])
+        .on_conflict_do_nothing(index_elements=[Article.canonical_url, Article.scope])
         .returning(Article.id, Article.canonical_url)
     )
     new_ids = {url: id_ for id_, url in inserted}
@@ -165,7 +167,7 @@ async def store_entries(db: AsyncSession, source_id: int, entries: list[Entry]) 
     known = await db.scalars(
         select(Article)
         .where(
-            Article.source_id == source_id,
+            Article.source_id == source.id,
             Article.canonical_url.in_([url for url in by_url if url not in new_ids]),
         )
         .order_by(Article.canonical_url)

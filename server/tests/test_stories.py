@@ -139,7 +139,7 @@ async def test_story_api(sessions, add_source, add_article):
             return [s["title"] for s in found.json()]
 
         assert await search("erupting volcano") == ["Volcano erupts near Naples"]
-        assert await search("volcano -naples") == []
+        assert await search("volcano\x00 -naples") == []
         assert await search('budget or "near naples"') != []
         assert await search("'\"&|!:*") == []
         assert (await api.get("/api/stats")).json()["articles_ungrouped"] == 0

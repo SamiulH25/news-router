@@ -1,151 +1,90 @@
 # News Router
 
-> **v2 rewrite in progress on this branch.** The new code is in [`server/`](server/README.md) and
-> [`web/`](web/README.md), and the plan is in [`docs/SPEC.md`](docs/SPEC.md). The rest of this page describes v1.
+See how the same story was reported by every outlet that ran it: who had it first, how the
+headlines differ, and which words only one of them used.
 
-**News Router** is a self-hosted news reader for households and small teams. It pulls stories from RSS feeds, organizes them into topics you define, and delivers a focused daily edition in the browser—with optional morning and evening push briefings.
+![Stories on a shared time axis, one mark for each article](docs/images/timeline.png)
 
-Your data stays on your server. No ads, no algorithmic feed, no third-party tracking.
+![The headlines of one story side by side, with words no other outlet used marked](docs/images/comparison.png)
 
----
+- **Stories, not a feed.** Articles from 48 outlets in 24 countries are collected all day, and the
+  English ones about the same event are grouped together.
+- **Compare coverage.** Each story lists every headline in the order it was published, marks the
+  words only one outlet used, and shows a headline's earlier versions if it was rewritten.
+- **Make it yours.** An optional account adds topics, your own RSS and Atom feeds, OPML import and
+  export, and a daily digest on the site or your phone through [ntfy](https://ntfy.sh).
+- **Yours to run.** No tracking and no paid services. The language model is small and runs locally.
 
-## Why News Router
+## Run it
 
-- **One place for your sources** — CBC, BBC, NPR, regional papers, niche blogs: add any RSS feed or pick from a curated catalog at signup.
-- **Topics that match how you think** — Group feeds into channels (Headlines, Politics, Local) and filter with keywords.
-- **Edition, not endless scroll** — Stories from the last 12 hours, ranked and grouped so you can finish the news and move on.
-- **Reels or list** — Swipe through stories with tap-to-read sections, or browse a traditional list view.
-- **Push when it matters** — Morning and evening digests via [ntfy](https://ntfy.sh/) to your phone or desktop.
-- **Multi-user** — Separate accounts for everyone at home; each person gets their own feeds, topics, and read state.
+With [Docker](https://docs.docker.com/get-docker/):
 
----
-
-## Features
-
-| | |
-|---|---|
-| **Feed ingestion** | RSS/Atom with automatic discovery, deduplication, and parallel polling |
-| **Onboarding** | Pre-configured outlets by country; choose what to follow at setup |
-| **Reader** | In-app reading with full-article extraction |
-| **Personalization** | Read/unread state, “less like this,” optional ranking signals |
-| **Import / export** | OPML for feeds |
-| **Notifications** | Scheduled digests through a self-hosted ntfy instance |
-| **Admin** | First registered user is admin; registration can be disabled in production |
-
----
-
-## Requirements
-
-- [Docker](https://docs.docker.com/get-docker/) and Docker Compose (recommended)
-- Or: Node.js 20+, Python 3.11+ for manual deployment
-- A server or always-on home machine with outbound HTTPS (for fetching feeds)
-
----
-
-## Quick start (production)
-
-### 1. Clone and configure
-
-```bash
-git clone https://github.com/SamiulH25/news-router.git
-cd news-router
-cp .env.example .env
+```sh
+docker compose up --build
 ```
 
-Edit `.env` before first run:
+Open http://localhost:3000. The first stories show up after a few minutes.
 
-| Variable | Purpose |
-|----------|---------|
-| `SECRET_KEY` | **Required.** Long random string for session signing |
-| `APP_BASE_URL` | Public URL users open (e.g. `https://news.example.com`) |
-| `CORS_ORIGINS` | Same origin(s) as `APP_BASE_URL`, comma-separated |
-| `ALLOW_REGISTRATION` | Set `false` after creating accounts (via compose env) |
-| `DATABASE_URL` | SQLite by default; use PostgreSQL for heavier use |
-| `NTFY_BASE_URL` | URL of your ntfy server for push |
+On a public server with a domain pointing at it, this adds HTTPS:
 
-### 2. Start the stack
-
-```bash
-docker compose --profile prod up -d --build
+```sh
+DOMAIN=news.example.com SITE_URL=https://news.example.com POSTGRES_PASSWORD=choose-one \
+  docker compose -f compose.yml -f compose.public.yml up -d --build
 ```
 
-Open **http://localhost:3000** (or your configured `APP_BASE_URL`).
+Set `SIGNUPS=false` for a demo that visitors can read without creating accounts. There is no email,
+so a forgotten password is reset with
+`docker compose exec api newsrouter reset-password NAME`.
 
-### 3. Create your account
-
-Register the first user — this account receives admin access. Complete onboarding: timezone, first topic, and news outlets by region.
-
-### 4. Pull your first edition
-
-Open **Read**, tap **Pull latest**, and stories from your sources appear within the edition window (default: last 12 hours).
-
----
-
-## Push notifications
-
-News Router sends digest notifications through ntfy (included in the Docker stack on port 2586).
-
-1. Install the [ntfy app](https://ntfy.sh/) on your devices.
-2. In **Settings**, copy your private topic name.
-3. Subscribe to that topic in the app, pointing at your ntfy server URL.
-4. Digests arrive at the morning and evening times set in your account (default 7:00 and 19:00 in your timezone).
-
-For production, put ntfy behind HTTPS on a subdomain (e.g. `ntfy.example.com`) and update `NTFY_BASE_URL`.
-
----
-
-## Configuration reference
-
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `SECRET_KEY` | — | Session encryption key (change in production) |
-| `DATABASE_URL` | SQLite file | Database connection string |
-| `CORS_ORIGINS` | localhost | Allowed browser origins |
-| `APP_BASE_URL` | `http://localhost:5173` | Canonical app URL for links |
-| `NTFY_BASE_URL` | `http://localhost:2586` | ntfy server for push |
-| `FEED_POLL_INTERVAL_MINUTES` | `45` | Background poll interval |
-| `FEED_WINDOW_HOURS` | `12` | How far back the edition looks |
-| `DIGEST_MORNING_HOUR` | `7` | Default morning digest hour (UTC server; users set timezone) |
-| `DIGEST_EVENING_HOUR` | `19` | Default evening digest hour |
-
----
-
-## Deployment behind HTTPS
-
-Use a reverse proxy (Caddy, nginx, Traefik) in front of the production frontend (port 3000) and API. A sample [Caddyfile](./Caddyfile) is included.
-
-For PostgreSQL instead of SQLite:
-
-```bash
-docker compose --profile prod --profile postgres up -d --build
-```
-
-Set `DATABASE_URL=postgresql+asyncpg://news:news@postgres:5432/news_router` on the API service and use a strong `POSTGRES_PASSWORD`.
-
----
+To work on the code, see [`server/`](server/README.md) and [`web/`](web/README.md).
 
 ## How it works
 
 ```
-RSS feeds  →  poll & dedupe  →  match topics  →  daily edition  →  browser / push
+             ┌────────────┐       ┌───────────┐      ┌──────────────────────────┐
+ browser ──► │ web        │ ────► │ api       │ ───► │ Postgres                 │
+         ◄── │ SvelteKit  │ ◄──── │ FastAPI   │ ◄─── │ articles, stories,       │
+        live └────────────┘ live  └───────────┘notify│ job queue, search        │
+                                                     └──────────────────────────┘
+                                                        ▲ claim jobs, store results
+                                  ┌─────────────────────┴────┐
+ outlets' feeds ────────────────► │ workers (any number)     │
+                                  │ poll, group, digest      │
+                                  └──────────────────────────┘
 ```
 
-1. **Sources** — Feeds are fetched on a schedule and stored once globally; each user subscribes to the feeds they want.
-2. **Topics** — You link feeds to topics and optionally add keywords. Matching stories route into that channel.
-3. **Edition** — The Read view shows recent, unread stories grouped by topic—with reels or list layout.
-4. **Digests** — At scheduled times, unread highlights are summarized and sent via ntfy.
+- **Job queue in Postgres.** Workers claim jobs with `FOR UPDATE SKIP LOCKED` under a lease. A
+  crashed worker's jobs go to another, and results commit together with the job, so nothing is
+  stored twice.
+- **Grouping.** Each new article joins the closest story of the last 72 hours, or starts one.
+  Closeness is half shared words weighted by rarity (TF-IDF), half sentence embeddings.
+- **Live updates.** A worker's `NOTIFY` clears the API's cached answers and reaches open pages as
+  a server-sent event.
+- **Feeds from strangers.** Addresses people add are checked at connection time, so redirects and
+  changing DNS cannot reach a private network. Added feeds stay private and never enter the public
+  stories.
 
----
+The reasoning, trade-offs and dead ends are in [`docs/SPEC.md`](docs/SPEC.md).
 
-## Tech stack
+## Results
 
-- **Backend:** FastAPI, SQLAlchemy, feedparser, trafilatura
-- **Frontend:** SvelteKit
-- **Database:** SQLite (default) or PostgreSQL
-- **Push:** ntfy
-- **Deploy:** Docker Compose
+**Grouping.** On stories held out from tuning, B-cubed F1 is **0.88** (precision 0.86, recall 0.89;
+95% interval 0.83 to 0.92), against 0.44 for not grouping at all. Word overlap alone reaches 0.86,
+so the language model adds little. The test set is one day of news, 1,164 articles, and was labelled
+by an AI model rather than by people. Run it with `python -m eval.run` in `server/`.
 
----
+**Load.** 100,000 made-up articles, 32 clients at once, one API process and one web process, with
+the database and the test itself on the same 8-core desktop (Ryzen 7 3700X), other programs running:
+
+| | Requests per second | Half within | 95% within |
+|---|---|---|---|
+| API, front page | 4,699 (250 without the cache) | 7 ms | 8 ms |
+| API, story | 3,702 (361 without) | 7 ms | 9 ms |
+| Site, front page | 396 (193 without) | 78 ms | 100 ms |
+| Site, story page | 1,196 (353 without) | 22 ms | 91 ms |
+
+A live update reached all 900 connected visitors within 32 ms. One worker gets through about 1,700
+empty jobs a second. Run it with `python -m bench.load` in `server/`.
 
 ## License
 

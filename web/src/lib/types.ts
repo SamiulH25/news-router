@@ -39,3 +39,53 @@ export interface StoryArticle {
 export interface StoryDetail extends Story {
 	articles: StoryArticle[];
 }
+
+// server/newsrouter/accounts/routes.py
+
+export interface Topic {
+	id: number;
+	name: string;
+	query: string;
+}
+
+export interface Feed {
+	id: number;
+	title: string;
+	url: string;
+	shared: boolean;
+	last_success_at: string | null;
+	last_error: string | null;
+}
+
+export interface Account {
+	name: string;
+	digest_hour: number | null;
+	timezone: string;
+	ntfy_topic: string | null;
+	next_digest_at: string | null;
+	topics: Topic[];
+	feeds: Feed[];
+}
+
+export interface YourPage {
+	topics: (Topic & { stories: Story[] })[];
+	articles: {
+		id: number;
+		title: string;
+		url: string;
+		source: string;
+		published_at: string;
+		story_id: number | null;
+		source_count: number | null;
+	}[];
+	digests: { id: number; created_at: string }[];
+}
+
+export interface Digest {
+	id: number;
+	created_at: string;
+	content: {
+		sections: { title: string; stories: { id: number; title: string; source_count: number }[] }[];
+		articles: { title: string; url: string; source: string }[];
+	};
+}

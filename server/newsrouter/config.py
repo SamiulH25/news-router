@@ -30,6 +30,14 @@ class Settings(BaseSettings):
     model_dir: str = str(Path.home() / ".cache" / "newsrouter")
     embed_threads: int = 2
 
+    # Stories are deleted this long after their latest article.
+    retention_days: int = 30
+
+    signups: bool = True
+    # Where visitors reach the site; used in links sent to phones.
+    site_url: str = "http://localhost:3000"
+    ntfy_url: str = "https://ntfy.sh"
+
     # Entries published longer ago than this are not stored.
     max_article_age_hours: int = 72
 
