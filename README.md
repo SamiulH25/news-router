@@ -113,20 +113,14 @@ To work on the code, see [`server/`](server/README.md) and [`web/`](web/README.m
 ## How it works
 
 ```mermaid
-flowchart LR
-    feeds(["48 feeds"])
-    workers["Workers<br>poll, group,<br>write digests"]
-    db[("Postgres<br>articles, stories,<br>jobs, search")]
-    api["API<br>FastAPI"]
-    web["Site<br>SvelteKit"]
-    reader(["Reader"])
-
-    feeds --> workers
-    workers <-->|"jobs,<br>results"| db
-    db -->|"queries"| api
-    db -.->|"changes"| api
-    api --> web --> reader
-    api -.->|"live"| web -.-> reader
+flowchart TB
+    feeds(["48 outlets' feeds"]) --> workers["Workers, any number<br>poll, group, write digests"]
+    workers <-->|"claim jobs, store results"| db[("Postgres<br>articles, stories, jobs, search")]
+    db -->|"queries"| api["API, FastAPI"]
+    db -.->|"stories changed"| api
+    api -->|"data"| web["Site, SvelteKit"]
+    api -.->|"live update"| web
+    web --> reader(["Reader"])
 ```
 
 Postgres is the only service to run besides the app itself. It stores the news, queues the work,
@@ -135,7 +129,7 @@ searches the headlines and announces changes. Add workers and they share the job
 ### From feed to story
 
 ```mermaid
-flowchart LR
+flowchart TB
     a["New article:<br>weigh its words,<br>embed its meaning"] --> c["Compare with<br>every story of the<br>last 72 hours"]
     c -->|"close to one"| e["Join that story"]
     c -->|"close to none"| f["Start a story"]
