@@ -40,7 +40,8 @@ To change the schema, edit `models.py`, then run
 | `GET /api/health` | Whether the database answers |
 | `GET /api/stats` | Article, source and queue counts, including failing and stale sources |
 | `GET /api/sources` | Every source with its polling state |
-| `GET /api/stories?hours=&min_sources=&limit=` | Recent stories, most widely covered first |
+| `GET /api/live` | Server-sent events when stories change |
+| `GET /api/stories?q=&hours=&min_sources=&limit=` | Recent stories, most widely covered first |
 | `GET /api/stories/{id}` | One story with its articles, oldest first |
 | `GET /api/articles?source_id=&before=&limit=` | Newest first; pass `next_before` back as `before` |
 | `GET /api/articles/{id}` | One article with its headline revisions |

@@ -41,5 +41,14 @@ services:
     depends_on:
       setup: { condition: service_completed_successfully }
 
+  web:
+    build: ../web
+    environment:
+      NEWSROUTER_API_URL: http://api:8000
+      ORIGIN: ${ORIGIN:-http://localhost:3000}
+    ports: ["127.0.0.1:3000:3000"]
+    restart: unless-stopped
+    depends_on: [api]
+
 volumes:
   postgres:

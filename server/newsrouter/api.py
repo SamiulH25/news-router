@@ -3,36 +3,30 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request
-from pydantic import BaseModel, ConfigDict
-from sqlalchemy import func, select, text, tuple_
-from sqlalchemy.ext.asyncio import AsyncSession
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
+from sqlalchemy import select, text, tuple_
 
+from newsrouter.config import settings
 from newsrouter.db import make_engine, make_sessions
-from newsrouter.models import Article, ArticleRevision, Source, Story
+from newsrouter.http import ArticleOut, Db, Out, RevisionOut
+from newsrouter.live import Broadcaster
+from newsrouter.models import Article, ArticleRevision, Source
+from newsrouter.stories.routes import router as stories_router
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     engine = make_engine()
     app.state.sessions = make_sessions(engine)
-    yield
+    async with Broadcaster(settings.database_url) as app.state.live:
+        yield
     await engine.dispose()
 
 
 app = FastAPI(title="News Router", version="2", lifespan=lifespan)
-
-
-async def get_db(request: Request) -> AsyncIterator[AsyncSession]:
-    async with request.app.state.sessions() as db:
-        yield db
-
-
-Db = Annotated[AsyncSession, Depends(get_db)]
-
-
-class Out(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+app.include_router(stories_router)
 
 
 class SourceOut(Out):
@@ -51,45 +45,8 @@ class SourceOut(Out):
     failures: int
 
 
-class ArticleOut(Out):
-    id: int
-    source_id: int
-    url: str
-    title: str
-    summary: str | None
-    author: str | None
-    image_url: str | None
-    published_at: datetime
-    updated_at: datetime
-
-
-class RevisionOut(Out):
-    title: str
-    summary: str | None
-    seen_at: datetime
-
-
 class ArticleDetail(ArticleOut):
     revisions: list[RevisionOut]
-
-
-class StoryOut(Out):
-    id: int
-    title: str
-    image_url: str | None
-    first_at: datetime
-    last_at: datetime
-    article_count: int
-    source_count: int
-
-
-class StoryArticle(ArticleOut):
-    source_title: str
-    country: str | None
-
-
-class StoryDetail(StoryOut):
-    articles: list[StoryArticle]
 
 
 class ArticlePage(BaseModel):
@@ -152,58 +109,16 @@ async def list_sources(db: Db) -> list[SourceOut]:
     return [SourceOut.model_validate(s) for s in await db.scalars(select(Source).order_by("title"))]
 
 
-_story_columns = select(
-    Story.id,
-    Article.title,
-    Article.image_url,
-    Story.first_at,
-    Story.last_at,
-    Story.article_count,
-    Story.source_count,
-).join(Article, Article.id == Story.lead_article_id)
-
-
-@app.get("/api/stories")
-async def list_stories(
-    db: Db,
-    hours: Annotated[int, Query(ge=1, le=168, description="Active within this time")] = 24,
-    min_sources: Annotated[int, Query(ge=1)] = 2,
-    limit: Annotated[int, Query(ge=1, le=100)] = 50,
-) -> list[StoryOut]:
-    """The most widely covered stories first."""
-    rows = await db.execute(
-        _story_columns.where(
-            Story.last_at > func.now() - func.make_interval(0, 0, 0, 0, hours),
-            Story.source_count >= min_sources,
-        )
-        .order_by(Story.source_count.desc(), Story.last_at.desc(), Story.id)
-        .limit(limit)
-    )
-    return [StoryOut.model_validate(row) for row in rows]
-
-
-@app.get("/api/stories/{story_id}")
-async def get_story(story_id: int, db: Db) -> StoryDetail:
-    """A story with its articles, oldest first."""
-    story = (await db.execute(_story_columns.where(Story.id == story_id))).one_or_none()
-    if story is None:
-        raise HTTPException(404, "No such story")
-    rows = await db.execute(
-        select(Article, Source.title, Source.country)
-        .join(Source)
-        .where(Article.story_id == story_id)
-        .order_by(Article.published_at, Article.id)
-    )
-    return StoryDetail(
-        **StoryOut.model_validate(story).model_dump(),
-        articles=[
-            StoryArticle(
-                **ArticleOut.model_validate(article).model_dump(),
-                source_title=title,
-                country=country,
-            )
-            for article, title, country in rows
-        ],
+@app.get("/api/live")
+async def live(request: Request) -> StreamingResponse:
+    """Server-sent events: `stories` whenever new articles have been put into stories."""
+    broadcaster: Broadcaster = request.app.state.live
+    if broadcaster.full:
+        raise HTTPException(503, "Too many live connections", {"Retry-After": "60"})
+    return StreamingResponse(
+        broadcaster.stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
 
 
@@ -211,6 +126,7 @@ async def get_story(story_id: int, db: Db) -> StoryDetail:
 async def list_articles(
     db: Db,
     source_id: int | None = None,
+    language: str | None = None,
     before: Annotated[int | None, Query(description="next_before of the previous page")] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> ArticlePage:
@@ -218,6 +134,8 @@ async def list_articles(
     query = select(Article).order_by(Article.published_at.desc(), Article.id.desc())
     if source_id is not None:
         query = query.where(Article.source_id == source_id)
+    if language is not None:
+        query = query.join(Source).where(Source.language == language)
     if before is not None:
         last = await db.get(Article, before)
         if last is None:

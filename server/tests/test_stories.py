@@ -130,5 +130,16 @@ async def test_story_api(sessions, add_source, add_article):
             "https://a.test",
             "https://b.test",
         ]
+        assert [m["source"] for m in detail["coverage"]] == ["https://a.test", "https://b.test"]
+        assert detail["articles"][0]["revisions"] == []
         assert (await api.get("/api/stories/999")).status_code == 404
+
+        async def search(q):
+            found = await api.get("/api/stories", params={"q": q, "min_sources": 1})
+            return [s["title"] for s in found.json()]
+
+        assert await search("erupting volcano") == ["Volcano erupts near Naples"]
+        assert await search("volcano -naples") == []
+        assert await search('budget or "near naples"') != []
+        assert await search("'\"&|!:*") == []
         assert (await api.get("/api/stats")).json()["articles_ungrouped"] == 0

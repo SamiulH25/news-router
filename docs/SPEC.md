@@ -5,7 +5,7 @@ covered it, how their headlines differ, what changed over time, and what only on
 
 v2 is a rewrite on the `v2` branch. The new code is in `server/`. `backend/`, `frontend/`,
 `scripts/` and the root `docker-compose.yml` are still v1; they stay until their replacement
-exists, then go. v2 has no user interface yet.
+exists, then go. The new interface is in `web/`; its design rules are in `DESIGN.md`.
 
 ## Plan
 
@@ -13,8 +13,8 @@ exists, then go. v2 has no user interface yet.
 |---|---|---|
 | 1 | Database, job queue, feed ingestion, read-only API | **Done** |
 | 2 | Grouping articles into stories, scored on a labelled set | **Done** |
-| 3 | Front page, story page and outlet comparison (new SvelteKit app) | Next |
-| 4 | Accounts, topics, live updates (server-sent events), digests, OPML, adding feeds | |
+| 3 | Front page, story page and outlet comparison (new SvelteKit app) | **Done** |
+| 4 | Accounts, topics, digests, OPML, adding feeds | Next |
 | 5 | Public demo without login, load test, metrics, README with measured results | |
 
 AI-written summaries are out of scope until these are finished.
@@ -39,6 +39,26 @@ sources --schedule_due--> jobs --claim--> poll_source: reserve host slot -> fetc
   hours are skipped.
 - **Revisions.** Every change to an article's headline or summary is kept in `article_revisions`.
   Only the source that first brought an article in may revise it.
+
+## How the site works
+
+```
+browser <-> web (SvelteKit, renders pages) <-> api (FastAPI) <-> Postgres <- workers
+```
+
+- **Pages.** `/` lists the most covered stories on a shared time axis, with search and a 6 hour,
+  24 hour or 3 day span. `/story/{id}` lists every outlet's headline in order of publication.
+  Both are rendered on the server and work without JavaScript. Browsers never call the API directly.
+- **Ranking** (`stories/routes.py`). Number of outlets, halved for every 12 hours since the latest
+  article.
+- **What only one outlet says** (`stories/compare.py`). A headline word is marked when no other
+  outlet uses it in a headline or summary of the story, from three outlets up. It compares words,
+  not claims: a synonym gets marked too.
+- **Earlier headlines** are shown under an article when the outlet rewrote it.
+- **Search** uses Postgres full-text search over headlines, with an index.
+- **Live updates** (`live.py`). A worker announces with `NOTIFY` in the transaction that changes
+  the stories. Each API process has one `LISTEN` connection and passes announcements to its
+  visitors as server-sent events. The page then offers a button; nothing moves while being read.
 
 ## How grouping works
 
@@ -106,3 +126,10 @@ attacks in different towns. Big stories with several angles sometimes split.
   and stories). `tests/test_migrations.py` now fails if migrations and models differ.
 - The public benchmark for this task (Miranda et al. 2018, arXiv:1809.00540) could not be used: its
   FTP server closed every connection. It would also have been full articles, not feed summaries.
+- **Live updates moved from step 4 to step 3**, because the front page needed them.
+- **Each open tab holds one live connection.** Over HTTP/1.1 a browser allows six per site, so a
+  deployment should serve HTTP/2.
+- **Story pictures load from the outlets' own servers**, which therefore see the reader's address
+  (no referrer is sent). Only the story page shows one.
+- **SvelteKit 3** declares environment variables in `web/src/env.ts`, and `#lib/...` imports need
+  the file extension.

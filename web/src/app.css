@@ -1,0 +1,136 @@
+/* Tokens are documented in /DESIGN.md, which wins if the two differ. */
+:root {
+	color-scheme: light dark;
+	--bg: light-dark(oklch(0.965 0.006 215), oklch(0.2 0.014 230));
+	--surface: light-dark(oklch(0.995 0.002 215), oklch(0.25 0.016 230));
+	--fg: light-dark(oklch(0.23 0.02 235), oklch(0.93 0.008 215));
+	--muted: light-dark(oklch(0.47 0.02 230), oklch(0.72 0.015 220));
+	--border: light-dark(oklch(0.85 0.01 220), oklch(0.36 0.016 230));
+	--control: light-dark(oklch(0.58 0.02 225), oklch(0.58 0.018 225));
+	--marker: light-dark(oklch(0.91 0.17 104), oklch(0.46 0.095 104));
+
+	--display: 'Schibsted Grotesk Variable', 'Helvetica Neue', sans-serif;
+	--text: 'Source Serif 4 Variable', Georgia, serif;
+
+	/* Ratio 1.25 from 1rem */
+	--small: 0.875rem;
+	--h3: 1.25rem;
+	--h2: 1.5625rem;
+	--lead: clamp(1.5625rem, 1.2rem + 1.2vw, 2rem);
+	--h1: clamp(1.75rem, 1.2rem + 2.4vw, 2.75rem);
+
+	--radius: 3px;
+	--gutter: clamp(1rem, 4vw, 3rem);
+	--quick: 140ms cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+
+*,
+::before,
+::after {
+	box-sizing: border-box;
+}
+body {
+	margin: 0;
+	background: var(--bg);
+	color: var(--fg);
+	font: 400 1rem/1.55 var(--text);
+	-webkit-text-size-adjust: 100%;
+}
+h1,
+h2,
+h3,
+p,
+ol,
+ul,
+dl,
+dd {
+	margin: 0;
+	padding: 0;
+}
+ol,
+ul {
+	list-style: none;
+}
+h1,
+h2,
+h3 {
+	font-family: var(--display);
+	font-weight: 700;
+	line-height: 1.18;
+	letter-spacing: -0.012em;
+	text-wrap: balance;
+	overflow-wrap: anywhere;
+}
+a {
+	color: inherit;
+	text-decoration-color: var(--control);
+	text-decoration-thickness: 1px;
+	text-underline-offset: 0.18em;
+}
+a:hover {
+	text-decoration-color: currentColor;
+	text-decoration-thickness: 2px;
+}
+a:active {
+	color: var(--muted);
+}
+:focus-visible {
+	outline: 3px solid var(--fg);
+	outline-offset: 2px;
+	border-radius: var(--radius);
+}
+button,
+input {
+	font: 500 1rem/1.2 var(--display);
+	color: inherit;
+}
+.button {
+	min-height: 2.75rem;
+	padding: 0 1rem;
+	border: 1px solid var(--control);
+	border-radius: var(--radius);
+	background: var(--surface);
+	cursor: pointer;
+	transition: transform var(--quick);
+}
+.button:hover {
+	border-color: var(--fg);
+}
+.button:active {
+	transform: translateY(1px);
+}
+.button:disabled {
+	color: var(--muted);
+	cursor: progress;
+}
+.meta {
+	font: 400 var(--small) / 1.45 var(--display);
+	color: var(--muted);
+}
+mark {
+	background: var(--marker);
+	color: inherit;
+	padding: 0.04em 0.14em;
+	margin-inline: -0.14em;
+	border-radius: 2px;
+	box-decoration-break: clone;
+	-webkit-box-decoration-break: clone;
+}
+.visually-hidden {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+@media (prefers-reduced-motion: reduce) {
+	.button {
+		transition: none;
+	}
+}
+@media (forced-colors: active) {
+	mark {
+		text-decoration: underline;
+	}
+}

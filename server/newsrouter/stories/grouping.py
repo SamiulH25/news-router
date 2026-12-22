@@ -10,12 +10,13 @@ comparison. Rerun `python -m eval.run` after changing anything here.
 """
 
 import math
-import re
 from collections import Counter, defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
+
+from newsrouter.stories.words import split_words
 
 WORD_WEIGHT = 0.5
 THRESHOLD = 0.45
@@ -23,16 +24,6 @@ CLOSEST_MEMBERS = 3
 WINDOW_HOURS = 72
 SUMMARY_CHARS = 300
 UNGROUPED = -1
-
-_WORD = re.compile(r"[^\W_]+(?:'[^\W_]+)?")
-_POSSESSIVE = re.compile(r"'s?$")
-_STOP_WORDS = frozenset(
-    "a about after against amid an and are as at be been before between but by can could day days "
-    "did do does during first for from had has have he her his how in into is it its last may "
-    "might more new no not of off on one or our out over people said say says she should than that "
-    "the their them these they this those three time to two under up was we week were what when "
-    "where who why will with would year years you your".split()
-)
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,9 +106,9 @@ def _word_vectors(docs: Sequence[Doc]) -> list[dict[str, float]]:
     counts = []
     for doc in docs:
         words: Counter[str] = Counter()
-        for word in _words(doc.title):
+        for word in split_words(doc.title):
             words[word] += 2
-        for word in _words((doc.summary or "")[:SUMMARY_CHARS]):
+        for word in split_words((doc.summary or "")[:SUMMARY_CHARS]):
             words[word] += 1
         counts.append(words)
     seen_in = Counter(word for words in counts for word in words)
@@ -130,15 +121,3 @@ def _word_vectors(docs: Sequence[Doc]) -> list[dict[str, float]]:
         length = math.sqrt(sum(x * x for x in vector.values())) or 1.0
         vectors.append({word: x / length for word, x in vector.items()})
     return vectors
-
-
-def _words(text: str) -> list[str]:
-    words = []
-    for word in _WORD.findall(text.lower().replace("’", "'")):
-        if len(word) < 2 or word in _STOP_WORDS:
-            continue
-        word = _POSSESSIVE.sub("", word)
-        if len(word) > 4 and word.endswith("s") and not word.endswith("ss"):
-            word = word[:-1]
-        words.append(word)
-    return words

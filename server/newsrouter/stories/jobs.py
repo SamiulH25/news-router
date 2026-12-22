@@ -9,7 +9,7 @@ import numpy as np
 from sqlalchemy import func, insert, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from newsrouter import queue
+from newsrouter import live, queue
 from newsrouter.models import Article, Source, Story
 from newsrouter.stories import embedding
 from newsrouter.stories.grouping import (
@@ -58,6 +58,8 @@ async def group_articles(
             return
         if more:
             await queue.enqueue(db, GROUP_ARTICLES, dedupe_key=GROUP_ARTICLES)
+        if grouped:
+            await live.announce(db, grouped)  # delivered when this commits
         await db.commit()
     logger.info("Grouped %s articles, %s new stories", grouped, created)
 

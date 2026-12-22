@@ -104,6 +104,11 @@ class Article(Base):
         Index(None, "published_at", "id"),
         Index(None, "source_id"),
         Index(None, "story_id"),
+        Index(
+            "ix_articles_search",
+            func.to_tsvector(text("'english'::regconfig"), text("title")),
+            postgresql_using="gin",
+        ),
     )
 
 

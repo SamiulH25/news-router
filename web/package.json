@@ -1,0 +1,32 @@
+{
+	"name": "news-router-web",
+	"version": "0.0.1",
+	"private": true,
+	"type": "module",
+	"imports": {
+		"#lib": "./src/lib/index.js",
+		"#lib/*": "./src/lib/*"
+	},
+	"scripts": {
+		"dev": "vite dev",
+		"build": "vite build",
+		"preview": "vite preview",
+		"prepare": "svelte-kit sync || echo ''",
+		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
+		"test": "node --test \"src/**/*.test.ts\"",
+		"shots": "node shots.mjs"
+	},
+	"devDependencies": {
+		"@fontsource-variable/schibsted-grotesk": "^5.3.1",
+		"@fontsource-variable/source-serif-4": "^5.3.2",
+		"@sveltejs/adapter-node": "^6.0.8",
+		"@sveltejs/kit": "^3.2.0",
+		"@sveltejs/vite-plugin-svelte": "^7.3.1",
+		"@types/node": "^26.6.12",
+		"playwright-core": "^1.66.1",
+		"svelte": "^5.57.3",
+		"svelte-check": "^4.7.8",
+		"typescript": "^6.0.3",
+		"vite": "^8.3.8"
+	}
+}
