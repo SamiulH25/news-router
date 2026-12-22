@@ -16,3 +16,5 @@ page logs an error or is wider than the screen. Look at the pictures after any v
 
 To run everything with Docker, use `docker compose up --build` in the folder above, then open
 http://localhost:3000.
+
+`npm run readme-shots -- http://localhost:5173` remakes the pictures in the main README.

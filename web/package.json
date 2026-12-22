@@ -14,7 +14,8 @@
 		"prepare": "svelte-kit sync || echo ''",
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
 		"test": "node --test \"src/**/*.test.ts\"",
-		"shots": "node shots.mjs"
+		"shots": "node shots.mjs",
+		"readme-shots": "node readme-shots.mjs"
 	},
 	"devDependencies": {
 		"@fontsource-variable/schibsted-grotesk": "^5.3.1",
