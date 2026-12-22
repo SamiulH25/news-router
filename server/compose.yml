@@ -1,0 +1,46 @@
+name: newsrouter
+
+x-app: &app
+  build: .
+  environment:
+    NEWSROUTER_DATABASE_URL: postgresql+psycopg://news:${POSTGRES_PASSWORD:-news}@postgres:5432/news_router
+
+services:
+  postgres:
+    # Step 2 needs the pgvector extension this image ships.
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: news
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-news}
+      POSTGRES_DB: news_router
+    ports: ["127.0.0.1:5432:5432"]
+    volumes: ["postgres:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "news", "-d", "news_router"]
+      interval: 2s
+      retries: 30
+
+  setup:
+    <<: *app
+    command: sh -c "newsrouter migrate && newsrouter seed"
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    <<: *app
+    ports: ["127.0.0.1:8000:8000"]
+    restart: unless-stopped
+    depends_on:
+      setup: { condition: service_completed_successfully }
+
+  worker:
+    <<: *app
+    command: newsrouter worker
+    restart: unless-stopped
+    # Longer than a job may run, so stopping lets running jobs finish.
+    stop_grace_period: 70s
+    depends_on:
+      setup: { condition: service_completed_successfully }
+
+volumes:
+  postgres:

@@ -1,5 +1,8 @@
 # News Router
 
+> **v2 rewrite in progress on this branch.** The new code is in [`server/`](server/README.md) and the
+> plan is in [`docs/SPEC.md`](docs/SPEC.md). The rest of this page describes v1.
+
 **News Router** is a self-hosted news reader for households and small teams. It pulls stories from RSS feeds, organizes them into topics you define, and delivers a focused daily edition in the browser—with optional morning and evening push briefings.
 
 Your data stays on your server. No ads, no algorithmic feed, no third-party tracking.
