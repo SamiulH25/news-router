@@ -135,17 +135,16 @@ searches the headlines and announces changes. Add workers and they share the job
 ### From feed to story
 
 ```mermaid
-flowchart TD
-    a["New article:<br>weigh its words,<br>embed its meaning"] --> c["Compare with every story<br>of the last 72 hours"]
-    c --> d{"Close enough to its<br>three nearest articles?"}
-    d -->|Yes| e["Join that story"]
-    d -->|No| f["Start a new one"]
-    e --> g["Pick its most typical headline,<br>tell open pages"]
+flowchart LR
+    a["New article:<br>weigh its words,<br>embed its meaning"] --> c["Compare with<br>every story of the<br>last 72 hours"]
+    c -->|"close to one"| e["Join that story"]
+    c -->|"close to none"| f["Start a story"]
+    e --> g["Pick its most<br>typical headline,<br>tell open pages"]
     f --> g
 ```
 
-Closeness is half shared words (TF-IDF) and half meaning (a small sentence-embedding model). The
-comparison is exact and in memory. At this size that takes seconds, so there is no vector database.
+Closeness is half shared words (TF-IDF) and half meaning (a small sentence-embedding model), averaged
+over the three nearest articles in the story. The comparison is exact and in memory. At this size that takes seconds, so there is no vector database.
 
 ### A worker can die at any moment
 
