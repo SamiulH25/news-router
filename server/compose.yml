@@ -7,8 +7,7 @@ x-app: &app
 
 services:
   postgres:
-    # Step 2 needs the pgvector extension this image ships.
-    image: pgvector/pgvector:pg17
+    image: postgres:17-alpine
     environment:
       POSTGRES_USER: news
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-news}

@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -24,6 +26,10 @@ class Settings(BaseSettings):
 
     poll_min_seconds: int = 5 * 60
     poll_max_seconds: int = 60 * 60
+    # Where the language model is kept, and how many CPU threads it may use.
+    model_dir: str = str(Path.home() / ".cache" / "newsrouter")
+    embed_threads: int = 2
+
     # Entries published longer ago than this are not stored.
     max_article_age_hours: int = 72
 

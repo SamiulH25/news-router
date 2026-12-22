@@ -13,7 +13,7 @@ Without, using [uv](https://docs.astral.sh/uv/) and any Postgres:
 export NEWSROUTER_DATABASE_URL=postgresql+psycopg://user:password@localhost/news_router
 uv run newsrouter migrate   # create or upgrade the schema
 uv run newsrouter seed      # add the outlet catalog
-uv run newsrouter worker    # start as many as you like
+uv run newsrouter worker    # start as many as you like; the first start downloads a 70 MB model
 uv run newsrouter serve
 ```
 
@@ -24,6 +24,7 @@ Other settings, all with defaults, are in `newsrouter/config.py`.
 ```sh
 uv run pytest
 uv run ruff check . && uv run ruff format --check .
+uv run python -m eval.run   # accuracy of story grouping, about a minute
 ```
 
 Tests start their own temporary Postgres. Set `TEST_DATABASE_URL` to use another one; **its tables
@@ -39,5 +40,7 @@ To change the schema, edit `models.py`, then run
 | `GET /api/health` | Whether the database answers |
 | `GET /api/stats` | Article, source and queue counts, including failing and stale sources |
 | `GET /api/sources` | Every source with its polling state |
+| `GET /api/stories?hours=&min_sources=&limit=` | Recent stories, most widely covered first |
+| `GET /api/stories/{id}` | One story with its articles, oldest first |
 | `GET /api/articles?source_id=&before=&limit=` | Newest first; pass `next_before` back as `before` |
 | `GET /api/articles/{id}` | One article with its headline revisions |

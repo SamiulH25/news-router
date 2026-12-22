@@ -12,8 +12,8 @@ exists, then go. v2 has no user interface yet.
 | Step | Scope | Status |
 |---|---|---|
 | 1 | Database, job queue, feed ingestion, read-only API | **Done** |
-| 2 | Embeddings and story clustering, scored on a hand-labelled set | Next |
-| 3 | Front page, story page and outlet comparison (new SvelteKit app) | |
+| 2 | Grouping articles into stories, scored on a labelled set | **Done** |
+| 3 | Front page, story page and outlet comparison (new SvelteKit app) | Next |
 | 4 | Accounts, topics, live updates (server-sent events), digests, OPML, adding feeds | |
 | 5 | Public demo without login, load test, metrics, README with measured results | |
 
@@ -40,6 +40,49 @@ sources --schedule_due--> jobs --claim--> poll_source: reserve host slot -> fetc
 - **Revisions.** Every change to an article's headline or summary is kept in `article_revisions`.
   Only the source that first brought an article in may revise it.
 
+## How grouping works
+
+`worker` queues one `group_articles` job whenever English articles are waiting. It embeds up to 64
+of them with a small local model (`stories/embedding.py`), loads every grouped article from the
+72 hours around them, and gives each new article to the closest story or starts one
+(`stories/grouping.py`). Closeness is half shared words weighted by rarity, half meaning, averaged
+over the three most similar members of the story. The story's headline is that of its most
+central article.
+
+### Accuracy
+
+`uv run python -m eval.run` scores the production code on `eval/articles.jsonl`: 1,164 English
+articles collected on 21 December 2026, with 103 true stories of more than one article. Settings
+were chosen on the "dev" half of the stories; the "test" half only measures.
+
+| | Precision | Recall | F1 |
+|---|---|---|---|
+| Test | 0.864 | 0.889 | **0.876** (95% interval 0.83 to 0.92) |
+| Dev | 0.900 | 0.987 | 0.941 |
+| Test, no grouping at all | 1.000 | 0.280 | 0.438 |
+
+The same articles grouped by the live worker, in batches, scored 0.880 on the test half.
+
+What to know before quoting these:
+
+- **The labels were made by an AI model** (Claude), not by a person. Candidate groups came from
+  several methods blended together; obvious omissions were corrected after looking at where the
+  grouping disagreed. **A person should review them** before the result is called hand-labelled.
+- Debatable articles have `story: null` and are not scored.
+- Articles alone in both the labels and the result are not counted. Counting them gives a more
+  flattering number that says little: never grouping anything would score 0.88.
+- It is one day of news, and a few big stories carry much of the weight.
+- **Word overlap alone does nearly as well** (0.859 on test, 0.912 on dev at its best dev
+  threshold); meaning alone gives 0.848 and 0.922. The mix is better on both halves, but by less
+  than the interval.
+- A setting with one closest member and threshold 0.51 scored higher on dev (0.958) after the
+  scoring was made stricter. It was not adopted: the gap is within the noise, and joining on a
+  single resemblance risks chaining stories together as the volume grows.
+
+Tried and dropped, as neither helped on dev: merging similar stories afterwards, and a separate
+signal for shared names. The usual mistake is two incidents of one kind, such as two petrol bomb
+attacks in different towns. Big stories with several angles sometimes split.
+
 ## Decisions and lessons
 
 - **Postgres as the queue, not Redis/Celery.** It lets results and job state commit together and
@@ -51,10 +94,15 @@ sources --schedule_due--> jobs --claim--> poll_source: reserve host slot -> fetc
   records this, and `/api/stats` counts such feeds as `sources_stale`. CNN and Prothom Alo were
   removed; Daily Star, ANSA and NHK moved to working URLs.
 - **Toronto Star answers 429** to our requests, so it currently yields nothing.
-- **Not every outlet is in English** (`sources.language`). Step 2 must use a multilingual
-  embedding model or cluster only English at first.
 - **Before users can add feeds (step 4),** fetching must refuse private addresses, including after
   redirects and DNS changes. Today only catalog URLs are fetched, so there is no such guard.
-- **pgvector is not used yet.** The Postgres bundled for tests ships a pgvector build that crashes
-  with an illegal instruction on the main development machine, so step 2 needs Docker there or
-  another build.
+- **No vector database.** Comparing against the whole window in memory is exact and takes about 3
+  seconds for a batch against 5,000 articles, far more than the catalog produces. pgvector would
+  add an approximate index and an extension to install for no gain at this size.
+- **Only English is grouped.** Six catalog outlets are in other languages. The multilingual model
+  that was tried did worse on English, and word overlap does not work across languages.
+- **Headline changes do not regroup an article.** Its embedding is of the text as first seen.
+- **Alembic's autogenerate drops one foreign key when two tables refer to each other** (articles
+  and stories). `tests/test_migrations.py` now fails if migrations and models differ.
+- The public benchmark for this task (Miranda et al. 2018, arXiv:1809.00540) could not be used: its
+  FTP server closed every connection. It would also have been full articles, not feed summaries.

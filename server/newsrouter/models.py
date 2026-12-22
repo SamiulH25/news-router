@@ -62,6 +62,25 @@ class Source(Base):
     __table_args__ = (Index(None, "next_poll_at", postgresql_where=text("enabled")),)
 
 
+class Story(Base):
+    """Articles about one event. The counts and dates summarise its articles."""
+
+    __tablename__ = "stories"
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    # The member whose headline stands for the story.
+    lead_article_id: Mapped[int | None] = mapped_column(
+        ForeignKey("articles.id", ondelete="SET NULL", use_alter=True)
+    )
+    first_at: Mapped[datetime]
+    last_at: Mapped[datetime]
+    article_count: Mapped[int] = mapped_column(server_default=text("0"))
+    source_count: Mapped[int] = mapped_column(server_default=text("0"))
+    updated_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+    __table_args__ = (Index(None, "last_at"),)
+
+
 class Article(Base):
     __tablename__ = "articles"
 
@@ -75,12 +94,16 @@ class Article(Base):
     author: Mapped[str | None]
     image_url: Mapped[str | None]
     published_at: Mapped[datetime]
+    story_id: Mapped[int | None] = mapped_column(ForeignKey("stories.id", ondelete="SET NULL"))
+    # 32-bit floats from newsrouter.stories.embedding, over the text as first seen.
+    embedding: Mapped[bytes | None]
     first_seen_at: Mapped[datetime] = mapped_column(server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
     __table_args__ = (
         Index(None, "published_at", "id"),
         Index(None, "source_id"),
+        Index(None, "story_id"),
     )
 
 

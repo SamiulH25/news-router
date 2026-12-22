@@ -5,11 +5,11 @@ from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import select, text, tuple_
+from sqlalchemy import func, select, text, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from newsrouter.db import make_engine, make_sessions
-from newsrouter.models import Article, ArticleRevision, Source
+from newsrouter.models import Article, ArticleRevision, Source, Story
 
 
 @asynccontextmanager
@@ -73,6 +73,25 @@ class ArticleDetail(ArticleOut):
     revisions: list[RevisionOut]
 
 
+class StoryOut(Out):
+    id: int
+    title: str
+    image_url: str | None
+    first_at: datetime
+    last_at: datetime
+    article_count: int
+    source_count: int
+
+
+class StoryArticle(ArticleOut):
+    source_title: str
+    country: str | None
+
+
+class StoryDetail(StoryOut):
+    articles: list[StoryArticle]
+
+
 class ArticlePage(BaseModel):
     items: list[ArticleOut]
     next_before: int | None
@@ -81,6 +100,8 @@ class ArticlePage(BaseModel):
 class Stats(BaseModel):
     articles: int
     articles_last_hour: int
+    articles_ungrouped: int  # English articles not yet put into a story
+    stories: int
     revised_articles: int
     sources: int
     sources_failing: int
@@ -104,6 +125,9 @@ async def stats(db: Db) -> Stats:
                     (SELECT count(*) FROM articles) AS articles,
                     (SELECT count(*) FROM articles
                      WHERE first_seen_at > now() - interval '1 hour') AS articles_last_hour,
+                    (SELECT count(*) FROM articles a JOIN sources s ON s.id = a.source_id
+                     WHERE a.story_id IS NULL AND s.language = 'en') AS articles_ungrouped,
+                    (SELECT count(*) FROM stories) AS stories,
                     (SELECT count(*) FROM articles
                      WHERE updated_at > first_seen_at) AS revised_articles,
                     (SELECT count(*) FROM sources WHERE enabled) AS sources,
@@ -126,6 +150,61 @@ async def stats(db: Db) -> Stats:
 @app.get("/api/sources")
 async def list_sources(db: Db) -> list[SourceOut]:
     return [SourceOut.model_validate(s) for s in await db.scalars(select(Source).order_by("title"))]
+
+
+_story_columns = select(
+    Story.id,
+    Article.title,
+    Article.image_url,
+    Story.first_at,
+    Story.last_at,
+    Story.article_count,
+    Story.source_count,
+).join(Article, Article.id == Story.lead_article_id)
+
+
+@app.get("/api/stories")
+async def list_stories(
+    db: Db,
+    hours: Annotated[int, Query(ge=1, le=168, description="Active within this time")] = 24,
+    min_sources: Annotated[int, Query(ge=1)] = 2,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+) -> list[StoryOut]:
+    """The most widely covered stories first."""
+    rows = await db.execute(
+        _story_columns.where(
+            Story.last_at > func.now() - func.make_interval(0, 0, 0, 0, hours),
+            Story.source_count >= min_sources,
+        )
+        .order_by(Story.source_count.desc(), Story.last_at.desc(), Story.id)
+        .limit(limit)
+    )
+    return [StoryOut.model_validate(row) for row in rows]
+
+
+@app.get("/api/stories/{story_id}")
+async def get_story(story_id: int, db: Db) -> StoryDetail:
+    """A story with its articles, oldest first."""
+    story = (await db.execute(_story_columns.where(Story.id == story_id))).one_or_none()
+    if story is None:
+        raise HTTPException(404, "No such story")
+    rows = await db.execute(
+        select(Article, Source.title, Source.country)
+        .join(Source)
+        .where(Article.story_id == story_id)
+        .order_by(Article.published_at, Article.id)
+    )
+    return StoryDetail(
+        **StoryOut.model_validate(story).model_dump(),
+        articles=[
+            StoryArticle(
+                **ArticleOut.model_validate(article).model_dump(),
+                source_title=title,
+                country=country,
+            )
+            for article, title, country in rows
+        ],
+    )
 
 
 @app.get("/api/articles")

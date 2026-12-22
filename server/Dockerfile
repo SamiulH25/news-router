@@ -6,6 +6,8 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
 COPY newsrouter ./newsrouter
 RUN uv sync --frozen --no-dev
+ENV NEWSROUTER_MODEL_DIR=/app/models
+RUN newsrouter download-model
 RUN useradd --system app
 USER app
 CMD ["newsrouter", "serve", "--host", "0.0.0.0"]

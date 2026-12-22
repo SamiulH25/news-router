@@ -46,6 +46,7 @@ def main() -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("migrate", help="create or upgrade the database schema")
     commands.add_parser("seed", help="add the built-in outlet catalog")
+    commands.add_parser("download-model", help="fetch the language model ahead of time")
     commands.add_parser("worker", help="poll sources and run background jobs")
     serve = commands.add_parser("serve", help="run the HTTP API")
     serve.add_argument("--host", default="127.0.0.1")
@@ -59,6 +60,10 @@ def main() -> None:
         migrate()
     elif args.command == "seed":
         print(f"{asyncio.run(seed())} outlets in the catalog")
+    elif args.command == "download-model":
+        from newsrouter.stories import embedding
+
+        embedding.load()
     elif args.command == "worker":
         from newsrouter import worker
 

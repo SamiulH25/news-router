@@ -15,6 +15,8 @@ from newsrouter.config import settings
 from newsrouter.db import make_engine, make_sessions
 from newsrouter.ingest.fetch import make_client
 from newsrouter.ingest.poll import POLL_SOURCE, poll_source, schedule_due
+from newsrouter.stories import embedding
+from newsrouter.stories.jobs import GROUP_ARTICLES, group_articles, schedule_grouping
 
 logger = logging.getLogger(__name__)
 
@@ -22,7 +24,7 @@ Sessions = async_sessionmaker[AsyncSession]
 # A handler settles its own job, in the same transaction as the work it did.
 Handler = Callable[[Sessions, httpx.AsyncClient, queue.Claimed], Awaitable[None]]
 
-HANDLERS: dict[str, Handler] = {POLL_SOURCE: poll_source}
+HANDLERS: dict[str, Handler] = {POLL_SOURCE: poll_source, GROUP_ARTICLES: group_articles}
 PRUNE_EVERY_SECONDS = 3600
 
 
@@ -103,6 +105,7 @@ class Worker:
                 async with self.sessions.begin() as db:
                     expired = await queue.requeue_expired(db)
                     await schedule_due(db)
+                    await schedule_grouping(db)
                 if expired:
                     logger.warning("Took back %s job(s) with an expired lease", expired)
                 if not last_prune or time.monotonic() - last_prune > PRUNE_EVERY_SECONDS:
@@ -119,6 +122,8 @@ class Worker:
 
 
 async def main() -> None:
+    # Before taking jobs, so a first download does not count against a job timeout.
+    await asyncio.to_thread(embedding.load)
     engine = make_engine()
     try:
         async with make_client() as client:
